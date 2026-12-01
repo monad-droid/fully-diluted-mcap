@@ -11,9 +11,13 @@
   const SELECTORS = {
     symbolButton: '#header-toolbar-symbol-search',
     legendValueItem: '[class*="valuesWrapper"] [class*="valueItem"]',
+    // Main-series legend: "Apple Inc · 1D · NASDAQ" / "Bitcoin / U.S. Dollar · 1D · Coinbase".
+    legendExchange: '[class*="titlesWrapper"] [class*="exchangeTitle"]',
+    // Main chart pane; the panel is anchored to its top-right corner (left of the price scale).
+    mainPane: '.chart-gui-wrapper',
   };
 
-  const US_EXCHANGES = new Set(['NASDAQ', 'NYSE', 'AMEX', 'NYSEARCA', 'ARCA', 'BATS', 'CBOE', 'OTC', 'NYSE ARCA', 'NYSEMKT']);
+  const US_EXCHANGES = new Set(['NASDAQ', 'NYSE', 'AMEX', 'NYSEARCA', 'ARCA', 'BATS', 'CBOE', 'CBOEBZX', 'OTC', 'NYSEAMERICAN', 'NYSEMKT', 'IEX']);
 
   const state = {
     settings: { debug: false, method: 'tsm', includeReserve: false, email: '' },
@@ -52,7 +56,8 @@
       priceSrc = 'legend';
     }
     // The URL's exchange is only trusted when its ticker matches what is on the chart.
-    const exchange = fromUrl && fromUrl.ticker === ticker ? fromUrl.exchange : null;
+    const legendEx = document.querySelector(SELECTORS.legendExchange)?.textContent.trim().toUpperCase().replace(/[\s.]+/g, '') || null;
+    const exchange = fromUrl && fromUrl.ticker === ticker ? fromUrl.exchange : legendEx;
     return { ticker, exchange, price, src: t ? 'title' : fromUrl ? 'url' : fromBtn ? 'dom' : 'none', priceSrc };
   }
 
@@ -68,7 +73,15 @@
       state.error = null;
       request();
     } else {
-      if (d.exchange && !state.exchange) state.exchange = d.exchange;
+      if (d.exchange && d.exchange !== state.exchange) {
+        // Legend can lag the title on an in-app switch; re-route once the real exchange shows.
+        const hadExchange = state.exchange;
+        state.exchange = d.exchange;
+        if (hadExchange) {
+          state.data = null;
+          request();
+        }
+      }
       if (d.price != null && d.price !== state.price) state.price = d.price; // recompute only
     }
     render();
@@ -89,141 +102,199 @@
   }
 
   // ---- panel ---------------------------------------------------------------------------------
+  // Compact box pinned to the top-right of the chart, next to the price scale. Click toggles the
+  // breakdown; drag moves it (position kept as an offset from the right edge).
   const host = document.createElement('div');
   host.id = 'true-fdv-host';
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>
     :host { all: initial; }
-    .p { position: fixed; z-index: 2147483000; width: 300px; font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-         background: rgba(19,23,34,.96); color: #d1d4dc; border: 1px solid #2a2e39; border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.4); }
-    .h { display: flex; align-items: center; gap: 6px; padding: 6px 8px; cursor: move; border-bottom: 1px solid #2a2e39; user-select: none; }
-    .h b { color: #fff; font-size: 12px; } .h .s { color: #787b86; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .h button { all: unset; cursor: pointer; color: #787b86; padding: 0 4px; } .h button:hover { color: #fff; }
-    .b { padding: 8px; } .c .b { display: none; }
-    .kv { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; }
-    .kv .v { text-align: right; font-variant-numeric: tabular-nums; color: #fff; }
-    .big .v { font-size: 14px; font-weight: 600; } .fdv .v { color: #f7a600; }
-    .r { margin-top: 4px; color: #787b86; }
-    .hot { color: #f23645 !important; }
-    details { margin-top: 6px; } summary { cursor: pointer; color: #787b86; }
-    table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 4px; font-size: 11px; }
-    td { padding: 1px 0; vertical-align: top; } td.n { width: 64px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; padding-left: 6px; }
-    .src { color: #5d606b; font-size: 10px; overflow-wrap: anywhere; } a { color: #2962ff; }
-    .w { margin-top: 6px; color: #f7a600; font-size: 11px; } .e { color: #f23645; }
-    .tag { display: inline-block; padding: 0 4px; border-radius: 3px; background: #2a2e39; color: #b2b5be; font-size: 10px; margin-left: 4px; }
-  </style><div class="p"><div class="h"><b>True FDV</b><span class="s"></span><button class="x" title="Collapse">–</button></div><div class="b"></div></div>`;
+    .p { position: fixed; z-index: 2147483000; min-width: 168px; max-width: 260px; padding: 3px 6px;
+         font: 11px/1.45 -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, sans-serif;
+         background: rgba(42,46,57,.82); color: #b2b5be; border-radius: 3px; cursor: pointer; user-select: none; }
+    .g { display: grid; grid-template-columns: auto auto; column-gap: 10px; }
+    .g > :nth-child(odd) { text-align: right; }
+    .g > :nth-child(even) { text-align: left; color: #d1d4dc; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .ok { color: #089981 !important; } .mid { color: #f7a600 !important; } .hot { color: #f23645 !important; }
+    .m { color: #787b86; } .e { color: #f23645; } .wi { color: #f7a600; margin-left: 3px; }
+    .d { display: none; margin-top: 3px; padding-top: 3px; border-top: 1px solid #434651; font-size: 10px; }
+    .open .d { display: block; }
+    .d .g { column-gap: 6px; } .d .g > :nth-child(odd) { text-align: left; } .d .g > :nth-child(even) { text-align: right; }
+    .d a { color: #2962ff; } .w { color: #f7a600; margin-top: 2px; }
+  </style><div class="p"><div class="s"></div><div class="d"></div></div>`;
   const panel = root.querySelector('.p');
-  const sub = root.querySelector('.s');
-  const body = root.querySelector('.b');
+  const summary = root.querySelector('.s');
+  const detail = root.querySelector('.d');
 
-  // Position + collapsed state are per-viewer conveniences; failures are ignored.
-  const pos = (() => { try { return JSON.parse(localStorage.getItem('trueFdvPos')) || null; } catch { return null; } })();
-  panel.style.left = (pos?.x ?? 60) + 'px';
-  panel.style.top = (pos?.y ?? 90) + 'px';
-  if (pos?.c) panel.classList.add('c');
+  const POS_KEY = 'trueFdvPos2';
+  let pos = (() => {
+    try {
+      return JSON.parse(localStorage.getItem(POS_KEY)) || null;
+    } catch {
+      return null;
+    }
+  })();
+  // Auto mode: hug the main pane's top-right corner. Once dragged, the user's spot is kept.
+  function place() {
+    if (pos) {
+      panel.style.right = pos.r + 'px';
+      panel.style.top = pos.t + 'px';
+      return;
+    }
+    const pane = document.querySelector(SELECTORS.mainPane)?.getBoundingClientRect();
+    panel.style.right = (pane && pane.width ? Math.max(0, innerWidth - pane.right + 8) : 78) + 'px';
+    panel.style.top = (pane && pane.height ? pane.top + 8 : 78) + 'px';
+  }
+  place();
+  window.addEventListener('resize', place);
+  panel.addEventListener('dblclick', () => {
+    pos = null;
+    try {
+      localStorage.removeItem(POS_KEY);
+    } catch {}
+    place();
+  });
   const savePos = () => {
     try {
-      localStorage.setItem('trueFdvPos', JSON.stringify({ x: panel.offsetLeft, y: panel.offsetTop, c: panel.classList.contains('c') }));
+      pos = { r: parseInt(panel.style.right), t: parseInt(panel.style.top) };
+      localStorage.setItem(POS_KEY, JSON.stringify(pos));
     } catch {}
   };
-  root.querySelector('.x').addEventListener('click', (e) => {
-    e.stopPropagation();
-    panel.classList.toggle('c');
-    savePos();
-  });
-  root.querySelector('.h').addEventListener('pointerdown', (e) => {
-    if (e.target.closest('button')) return;
-    const dx = e.clientX - panel.offsetLeft;
-    const dy = e.clientY - panel.offsetTop;
+  panel.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('a')) return;
+    const sx = e.clientX;
+    const sy = e.clientY;
+    const r0 = parseInt(panel.style.right);
+    const t0 = parseInt(panel.style.top);
+    let moved = false;
     const move = (ev) => {
-      panel.style.left = Math.max(0, Math.min(innerWidth - 60, ev.clientX - dx)) + 'px';
-      panel.style.top = Math.max(0, Math.min(innerHeight - 30, ev.clientY - dy)) + 'px';
+      const dx = ev.clientX - sx;
+      const dy = ev.clientY - sy;
+      if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+      moved = true;
+      panel.style.right = Math.max(0, Math.min(innerWidth - 60, r0 - dx)) + 'px';
+      panel.style.top = Math.max(0, Math.min(innerHeight - 20, t0 + dy)) + 'px';
     };
-    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); savePos(); };
-    addEventListener('pointermove', move);
-    addEventListener('pointerup', up);
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      if (moved) savePos();
+      else {
+        state.open = !state.open;
+        panel.classList.toggle('open', state.open);
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
   });
-
-  body.addEventListener('toggle', (e) => { if (e.target.tagName === 'DETAILS') state.open = e.target.open; }, true);
 
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  const row = (k, v, cls = '') => `<div class="kv ${cls}"><span>${k}</span><span class="v">${v}</span></div>`;
+  // "1.194T USD" style, matching TradingView's own figures.
+  const usd = (n) => {
+    if (n == null || !Number.isFinite(n)) return '—';
+    const a = Math.abs(n);
+    const [d, u] = a >= 1e12 ? [1e12, 'T'] : a >= 1e9 ? [1e9, 'B'] : a >= 1e6 ? [1e6, 'M'] : [1e3, 'K'];
+    return (n / d).toFixed(3) + u + ' USD';
+  };
+  const ratioCls = (r, warnAt, hotAt) => (r == null ? '' : r >= hotAt ? 'hot' : r >= warnAt ? 'mid' : 'ok');
+  const grid = (rows) => `<div class="g">${rows.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('')}</div>`;
+  const warnIcon = (w) => (w.length ? `<span class="wi" title="${esc(w.join('\n'))}">⚠</span>` : '');
 
   function render() {
     if (!calc) return;
-    const { fmtUsd, fmtShares, computeStock, computeCrypto } = calc;
-    sub.textContent = state.ticker ? `${state.exchange ? state.exchange + ':' : ''}${state.ticker}${state.price != null ? ' · ' + state.price.toLocaleString('en-US') : ''}` : 'no symbol';
-
+    panel.classList.toggle('open', state.open);
+    panel.title = state.ticker ? `True FDV · ${state.ticker} (click: breakdown · drag: move · double-click: re-dock)` : 'True FDV';
     if (state.error) {
-      const blocked = /SEC blocked/.test(state.error);
-      body.innerHTML = `<div class="e">${esc(state.error)}</div>${blocked ? '<div class="r">Open the extension popup and enter an email. SEC requires a contact in the User-Agent.</div>' : ''}`;
+      const msg = /SEC blocked/.test(state.error) ? 'Set your email in the extension popup (SEC requires it)' : state.error;
+      summary.innerHTML = grid([['Mkt cap', `—<span class="wi" title="${esc(msg)}">⚠</span>`], ['FDV', '—']]);
+      detail.innerHTML = `<div class="e">${esc(msg)}</div>`;
       return;
     }
     if (state.loading || !state.data) {
-      body.innerHTML = `<div class="r">Loading ${esc(state.ticker || '')}…</div>`;
+      summary.innerHTML = `<span class="m">${state.ticker ? 'Loading ' + esc(state.ticker) + '…' : 'True FDV'}</span>`;
+      detail.innerHTML = '';
       return;
     }
-    const d = state.data;
-    if (d.kind === 'crypto') return renderCrypto(d, computeCrypto, fmtUsd, fmtShares);
-    renderStock(d, computeStock, fmtUsd, fmtShares);
+    if (state.data.kind === 'crypto') renderCrypto(state.data);
+    else renderStock(state.data);
   }
 
-  function renderStock(d, computeStock, fmtUsd, fmtShares) {
+  function renderStock(d) {
+    const { fmtShares, computeStock } = calc;
+    if (d.unavailable) {
+      summary.innerHTML = grid([['Mkt cap', `—<span class="wi" title="${esc(d.unavailable)}">⚠</span>`], ['FDV', '—']]);
+      detail.innerHTML = `<div class="w">${esc(d.unavailable)}</div>`;
+      return;
+    }
     const { method, includeReserve } = state.settings;
     const r = computeStock(d.components, { price: state.price, method, includeReserve });
-    const hot = r.ratio && r.ratio >= 1.1 ? 'hot' : '';
     const warns = [...r.warn];
     if (state.price == null) warns.push('No live price detected yet.');
     if (state.exchange && !US_EXCHANGES.has(state.exchange) && !CRYPTO_EXCHANGES.has(state.exchange))
-      warns.push(`Chart is on ${state.exchange}; SEC share counts are for the US listing. Values may not match this instrument.`);
+      warns.push(`Chart is on ${state.exchange}; SEC share counts are for the US listing.`);
     if (!d.components.outstanding) warns.push('Shares outstanding not found in the latest filing.');
-    if (d.components.outstanding?.unitNote)
-      warns.push(`Classes converted to ${d.components.outstanding.unitNote} units (non 1:1 classes).`);
+    if (d.components.outstanding?.unitNote) warns.push(`Share classes converted to ${d.components.outstanding.unitNote} units.`);
+    if (d.components.outstanding?.method === 'companyfacts')
+      warns.push(`Share count from SEC companyfacts (${d.components.outstanding.form}, ${d.components.outstanding.asOf}); may exclude unlisted share classes.`);
+    if (d.partial) warns.push(`FDV unavailable: ${d.partial}.`);
+    // Chart price is in the listing's currency; only US venues are known to be USD.
+    const local = state.exchange && !US_EXCHANGES.has(state.exchange);
+    const money = (n) => (local ? usd(n).replace(' USD', ' (local ccy)') : usd(n));
 
-    const lines = r.lines
-      .map((l) => {
-        const s = l.src;
-        const src = s
-          ? `<div class="src">${esc(s.concepts?.[0]?.replace(/^.*:/, '').replace('ShareBasedCompensationArrangementByShareBasedPaymentAward', 'SBC…'))}${s.axis ? ' by ' + esc(s.axis) : ''} · ${esc(s.asOf)} · <a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.form)}</a>${l.note ? ' · ' + esc(l.note) : ''}</div>`
-          : '<div class="src">not tagged in latest 10-K/10-Q</div>';
-        return `<tr><td>${esc(l.label)}${src}</td><td class="n">${s ? fmtShares(l.shares) : '—'}</td></tr>`;
-      })
-      .join('');
-
-    body.innerHTML = `
-      <div class="r" style="margin:0 0 4px">${esc(d.name || d.title)} <span class="tag">SEC</span><span class="tag">${method === 'gross' ? 'options gross' : 'TSM'}</span>${includeReserve ? '<span class="tag">+reserve</span>' : ''}</div>
-      ${row('Market cap', fmtUsd(r.mc), 'big')}
-      ${row('FDV', fmtUsd(r.fdv), 'big fdv')}
-      ${row('FDV / MC', r.ratio ? `<span class="${hot}">${r.ratio.toFixed(3)}×</span>` : '—')}
-      ${row('Shares basic → fully diluted', `${fmtShares(r.basic)} → ${fmtShares(r.fdvShares)}`)}
-      <details ${state.open ? 'open' : ''}><summary>Breakdown</summary><table>${lines}</table>
-        <div class="src" style="margin-top:4px">Filings: ${d.filings.map((f) => `${esc(f.form)} (${esc(f.reportDate)})`).join(', ')}</div></details>
-      ${warns.length ? `<div class="w">${warns.map(esc).join('<br>')}</div>` : ''}`;
+    summary.innerHTML = grid([
+      ['Mkt cap', money(r.mc)],
+      ['FDV', d.partial ? '—' : money(r.fdv)],
+      [
+        'FDV / MC',
+        `<span class="${d.partial ? '' : ratioCls(r.ratio, 1.1, 1.5)}">${!d.partial && r.ratio ? r.ratio.toFixed(2) + 'x' : '—'}</span>${warnIcon(warns)}`,
+      ],
+    ]);
+    const rows = r.lines.map((l) => {
+      const s = l.src;
+      const tip = s
+        ? `${s.concepts?.join(', ')}${s.axis ? ' by ' + s.axis : ''} · ${s.asOf}${l.note ? ' · ' + l.note : ''}`
+        : 'not tagged in latest 10-K/10-Q';
+      const v = s
+        ? `${fmtShares(l.shares)} <a href="${esc(s.url)}" target="_blank" rel="noopener" title="${esc(tip)}">${esc(s.form)}</a>`
+        : `<span class="m" title="${esc(tip)}">—</span>`;
+      return [`<span title="${esc(tip)}">${esc(l.label)}</span>`, v];
+    });
+    detail.innerHTML =
+      `<div class="m">${esc(d.name || d.title)} · SEC · ${method === 'gross' ? 'options gross' : 'TSM'}${includeReserve ? ' · +reserve' : ''}</div>` +
+      grid(d.partial ? rows.slice(0, 1) : [...rows, ['<b>Fully diluted</b>', `<b>${fmtShares(r.fdvShares)}</b>`]]) +
+      (warns.length ? `<div class="w">${warns.map(esc).join('<br>')}</div>` : '');
   }
 
-  function renderCrypto(d, computeCrypto, fmtUsd, fmtShares) {
+  function renderCrypto(d) {
+    const { fmtShares, computeCrypto } = calc;
     const m = d.market;
     const usdQuote = d.pair.usdLike;
     const price = usdQuote && state.price != null ? state.price : m.usdPrice;
     const r = computeCrypto(m, price);
     const warns = [];
     if (!usdQuote) warns.push(`Chart quoted in ${d.pair.quote}; using CoinGecko USD price ($${m.usdPrice?.toLocaleString('en-US')}).`);
-    if (d.coin.alternatives > 0) warns.push(`${d.coin.alternatives} other coin(s) use the symbol ${d.pair.base}; picked the highest-ranked.`);
+    if (d.coin.alternatives > 0 && !(d.coin.rank && d.coin.rank <= 100))
+      warns.push(`${d.coin.alternatives} other coin(s) use the symbol ${d.pair.base}; picked the highest-ranked (${m.name}).`);
     if (!m.circulating_supply) warns.push('CoinGecko has no circulating supply for this coin.');
-    const hot = r.ratio && r.ratio >= 1.25 ? 'hot' : '';
-    body.innerHTML = `
-      <div class="r" style="margin:0 0 4px">${esc(m.name)} (${esc(m.symbol?.toUpperCase())}) <span class="tag">CoinGecko</span>${d.coin.rank ? `<span class="tag">#${d.coin.rank}</span>` : ''}</div>
-      ${row('Market cap', fmtUsd(r.mc), 'big')}
-      ${row(esc(r.fdvLabel), fmtUsd(r.fdv), 'big fdv')}
-      ${row('FDV / MC', r.ratio ? `<span class="${hot}">${r.ratio.toFixed(3)}×</span>` : '—')}
-      ${row('% circulating', r.pctCirculating != null ? r.pctCirculating.toFixed(1) + '%' : '—')}
-      <details ${state.open ? 'open' : ''}><summary>Supply</summary><table>
-        <tr><td>Circulating</td><td class="n">${fmtShares(m.circulating_supply)}</td></tr>
-        <tr><td>Total</td><td class="n">${fmtShares(m.total_supply)}</td></tr>
-        <tr><td>Max</td><td class="n">${m.max_supply ? fmtShares(m.max_supply) : 'none (uncapped)'}</td></tr>
-        <tr><td colspan="2" class="src">id: ${esc(m.id)} · price used: ${usdQuote && state.price != null ? 'chart' : 'CoinGecko'} · supply updated ${esc(m.lastUpdated || '')}</td></tr>
-      </table></details>
-      ${warns.length ? `<div class="w">${warns.map(esc).join('<br>')}</div>` : ''}`;
+    if (!m.max_supply) warns.push('No max supply: FDV uses total supply (uncapped).');
+    const pc = r.pctCirculating;
+    const pcCls = pc == null ? '' : pc >= 80 ? 'ok' : pc >= 50 ? 'mid' : 'hot';
+
+    summary.innerHTML = grid([
+      ['Mkt cap', usd(r.mc)],
+      [m.max_supply ? 'FDV' : 'FDV*', usd(r.fdv)],
+      ['FDV / MC', `<span class="${ratioCls(r.ratio, 1.25, 2)}">${r.ratio ? r.ratio.toFixed(2) + 'x' : '—'}</span>${warnIcon(warns)}`],
+      ['% circulating', `<span class="${pcCls}">${pc != null ? pc.toFixed(1) + '%' : '—'}</span>`],
+    ]);
+    detail.innerHTML =
+      `<div class="m">${esc(m.name)} · CoinGecko${d.coin.rank ? ' #' + d.coin.rank : ''}</div>` +
+      grid([
+        ['Circulating', fmtShares(m.circulating_supply)],
+        ['Total', fmtShares(m.total_supply)],
+        ['Max', m.max_supply ? fmtShares(m.max_supply) : 'none'],
+        ['Price used', usdQuote && state.price != null ? 'chart' : 'CoinGecko'],
+      ]) +
+      (warns.length ? `<div class="w">${warns.map(esc).join('<br>')}</div>` : '');
   }
 
   // ---- boot ----------------------------------------------------------------------------------
@@ -247,7 +318,10 @@
     // <title> can be replaced wholesale; re-attach when head changes.
     new MutationObserver(watchTitle).observe(document.head, { childList: true });
     // SPA navigation can change ?symbol= without a title change; cheap poll as a safety net.
-    setInterval(onChange, 3000);
+    setInterval(() => {
+      onChange();
+      place(); // side panels open/close without a window resize
+    }, 1500);
     onChange();
     render();
   }

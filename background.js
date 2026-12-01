@@ -77,20 +77,32 @@ const tickerIndex = async () =>
   cached('sec:tickers', DAY, async () => buildTickerIndex(await (await sec()).tickers()));
 
 // ---- routing ----------------------------------------------------------------------------------
+const looksLikeCryptoPair = (t) => /(USDT|USDC|BUSD|USD\.P|PERP|\.P)$/i.test(t);
+
 async function lookup({ ticker, exchange }) {
   const isCryptoVenue = exchange && CRYPTO_EXCHANGES.has(exchange);
+  // A known non-crypto venue (NASDAQ, TSX, LSE...) must never fall through to a CoinGecko
+  // symbol match: an unrelated token can share the ticker.
+  const isStockVenue = exchange && !isCryptoVenue;
   if (!isCryptoVenue) {
     const { email } = await settings();
-    if (email) {
+    if (!email) {
+      if (isStockVenue || !looksLikeCryptoPair(ticker))
+        return { kind: 'stock', ticker, unavailable: 'Set your email in the extension popup (SEC requires it)' };
+    } else {
       const idx = await tickerIndex();
       const hit = idx[normalizeTicker(ticker)];
       if (hit) {
-        const data = await cached(`stock:${hit.cik}`, STOCK_TTL, async () => fetchStock(await sec(), hit.cik));
-        return { kind: 'stock', ticker, cik: hit.cik, title: hit.title, ...data };
+        try {
+          const data = await cached(`stock:${hit.cik}`, STOCK_TTL, async () => fetchStock(await sec(), hit.cik));
+          return { kind: 'stock', ticker, cik: hit.cik, title: hit.title, ...data };
+        } catch (e) {
+          if (e instanceof SecBlockedError) throw e;
+          return { kind: 'stock', ticker, cik: hit.cik, title: hit.title, unavailable: String(e.message || e) };
+        }
       }
-    } else if (!/(USDT?|USDC|PERP|\.P)$/i.test(ticker)) {
-      // Can't consult the SEC list without an email; most likely a stock.
-      throw new SecBlockedError('SEC blocked request: set your email in settings');
+      if (isStockVenue)
+        return { kind: 'stock', ticker, unavailable: `${exchange}:${ticker} is not an SEC filer; no share count source` };
     }
   }
 

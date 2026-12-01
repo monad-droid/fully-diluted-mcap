@@ -26,6 +26,16 @@ and **Fully Diluted Valuation** for the charted symbol. US stocks come from SEC 
 - For non-USD quotes (`ETHBTC`, `SOLEUR`), CoinGecko's USD price is used and the panel notes it.
 - Note: CoinGecko's own `fully_diluted_valuation` uses *total* supply, so for BTC this panel's FDV reads about 4% higher than CoinGecko's.
 
+## Panel
+
+A compact box docked to the top-right of the main chart pane, just left of the price scale. It follows the pane when side panels open or close.
+- **Collapsed:** Mkt cap / FDV / FDV÷MC, plus % circulating for crypto. A ⚠ appears when something needs attention; hover it for the reason.
+- **Click:** breakdown with sources.
+- **Drag:** move it.
+- **Double-click:** re-dock.
+
+The Mkt cap row is always present. When no share count is available it shows "—" and the reason.
+
 ## How symbol and price are detected
 
 `document.title`, observed on 2026-11-30, is `AAPL 354.00 ▼ −1.27%` (U+2212 minus, comma thousands), and briefly just `AAPL` before the first price arrives. A MutationObserver on `<title>` handles updates:
@@ -60,7 +70,16 @@ SEC requests are serialized at ≥150 ms apart (under SEC's 10 req/s). A stock l
 
 User-Agent: the extension installs a `declarativeNetRequest` dynamic rule (`sec.gov`, `xmlhttprequest` + `other`) on save and on startup, and also sets the header on `fetch`. A 403 shows "SEC blocked request: set your email in settings".
 
+## Fallbacks (market cap in all cases where a share count exists)
+
+- **SEC filer with no usable 10-K/10-Q** (new IPO, failed instance download, untagged count): the share count comes from SEC companyfacts, using the latest `dei` cover count or the `us-gaap` balance-sheet total, with its date shown. FDV shows "—" in this mode instead of silently equalling MC.
+- **Not an SEC filer on a known stock exchange** (e.g. XETR:BMW): shows "—" with the reason. It is never routed to CoinGecko, where an unrelated token could share the ticker. There is currently no share-count source for non-SEC companies.
+- **No email set:** stocks show "—" and ask for the email; crypto still works.
+- **Non-US listings of SEC filers** (e.g. TSX:SHOP): the value is labelled "local ccy" because the chart price is not in USD. London quotes are in pence, so values there are 100× in GBP terms.
+
 ## Known limitations (read before trusting a number)
+
+- **ADRs:** SEC share counts for foreign filers are usually *ordinary* shares, not ADSs. If one ADS ≠ one ordinary share, shares × ADR price is off by that ratio. It is not corrected.
 
 - **Non-1:1 share classes**: summing raw class counts is wrong when classes have different economics. Only Berkshire (1 A = 1,500 B) is in `CLASS_RATIOS` in `lib/sec.js`; other such companies would be misstated.
 - **Convertible preferred**, and convertible notes when the direct tag is missing, come from the anti-dilutive securities table. That table lists only securities *excluded* from diluted EPS, so it is a floor.

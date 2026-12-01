@@ -142,3 +142,44 @@ test('computeCrypto', () => {
   assert.equal(eth.fdvLabel, 'FDV (total supply; uncapped)');
   assert.equal(eth.pctCirculating, 100);
 });
+
+import { fetchStock, sharesFromCompanyFacts } from '../lib/sec.js';
+
+const cfFixture = {
+  cik: 1234,
+  facts: {
+    dei: { EntityCommonStockSharesOutstanding: { units: { shares: [
+      { end: '2026-08-01', val: 90, accn: '0001-26-000001', form: 'S-1', filed: '2026-08-05' },
+      { end: '2025-01-01', val: 70, accn: '0001-25-000001', form: '10-12B', filed: '2025-01-05' },
+    ] } } },
+  },
+};
+
+test('sharesFromCompanyFacts: latest dei count; balance-sheet total preferred when recent enough', () => {
+  assert.equal(sharesFromCompanyFacts(cfFixture).val, 90);
+  assert.equal(sharesFromCompanyFacts(cfFixture).method, 'companyfacts');
+  const withBs = structuredClone(cfFixture);
+  withBs.facts['us-gaap'] = { CommonStockSharesOutstanding: { units: { shares: [
+    { end: '2026-06-30', val: 120, accn: '0001-26-000001', form: 'S-1', filed: '2026-08-05' },
+  ] } } };
+  assert.equal(sharesFromCompanyFacts(withBs).val, 120); // 32 days apart: total wins (covers all classes)
+  assert.equal(sharesFromCompanyFacts({ cik: 1, facts: {} }), null);
+});
+
+test('fetchStock: no 10-K/10-Q yet -> market cap still available, FDV flagged partial', async () => {
+  const sub = { name: 'NewCo', filings: { recent: { form: ['S-1'], accessionNumber: ['a'], reportDate: [''], filingDate: [''], primaryDocument: [''], isXBRL: [1], isInlineXBRL: [1] } } };
+  const fake = { submissions: async () => sub, companyfacts: async () => cfFixture, instanceFor: async () => { throw new Error('should not be called'); } };
+  const s = await fetchStock(fake, 1234);
+  assert.equal(s.components.outstanding.val, 90);
+  assert.match(s.partial, /no XBRL 10-K/);
+  const r = computeStock(s.components, { price: 10 });
+  assert.equal(r.mc, 900);
+});
+
+test('fetchStock: instance download failure falls back too', async () => {
+  const sub = { name: 'X', filings: { recent: { form: ['10-Q'], accessionNumber: ['a'], reportDate: ['2026-09-30'], filingDate: [''], primaryDocument: [''], isXBRL: [1], isInlineXBRL: [1] } } };
+  const fake = { submissions: async () => sub, companyfacts: async () => cfFixture, instanceFor: async () => { throw new Error('SEC 404'); } };
+  const s = await fetchStock(fake, 1234);
+  assert.equal(s.components.outstanding.val, 90);
+  assert.match(s.partial, /404/);
+});
