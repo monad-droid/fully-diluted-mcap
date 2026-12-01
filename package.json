@@ -1,0 +1,1 @@
+{"type":"module","private":true,"name":"true-fdv","scripts":{"test":"node --test test/unit.test.js"}}

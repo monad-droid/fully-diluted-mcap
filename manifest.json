@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "True FDV for TradingView",
+  "version": "0.1.0",
+  "description": "Market cap vs fully diluted valuation on TradingView charts. US stocks from SEC EDGAR, crypto from CoinGecko.",
+  "permissions": ["storage", "declarativeNetRequestWithHostAccess"],
+  "host_permissions": [
+    "https://www.sec.gov/*",
+    "https://data.sec.gov/*",
+    "https://api.coingecko.com/*"
+  ],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["https://*.tradingview.com/chart/*", "https://*.tradingview.com/symbols/*"],
+      "js": ["lib/parse.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    { "resources": ["lib/calc.js"], "matches": ["https://*.tradingview.com/*"] }
+  ],
+  "action": { "default_popup": "popup.html", "default_title": "True FDV settings" }
+}

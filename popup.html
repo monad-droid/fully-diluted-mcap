@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { width: 300px; margin: 0; padding: 12px; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #131722; color: #d1d4dc; }
+  h1 { font-size: 14px; margin: 0 0 10px; color: #fff; }
+  label { display: block; margin: 10px 0 4px; }
+  input[type=email] { width: 100%; box-sizing: border-box; padding: 6px; background: #1e222d; color: #fff; border: 1px solid #2a2e39; border-radius: 4px; }
+  .row { display: flex; align-items: center; gap: 6px; margin: 8px 0; }
+  .hint { color: #787b86; font-size: 11px; }
+  button { margin-top: 10px; padding: 6px 12px; background: #2962ff; color: #fff; border: 0; border-radius: 4px; cursor: pointer; }
+  button.secondary { background: #2a2e39; }
+  #status { margin-left: 8px; color: #089981; font-size: 12px; }
+  fieldset { border: 1px solid #2a2e39; border-radius: 4px; margin: 10px 0 0; padding: 4px 8px 8px; }
+  legend { color: #787b86; font-size: 11px; }
+</style>
+</head>
+<body>
+  <h1>True FDV settings</h1>
+
+  <label for="email">Email for SEC (required for stocks)</label>
+  <input id="email" type="email" placeholder="you@example.com" autocomplete="email">
+  <div class="hint">SEC requires a contact in the User-Agent. Sent only to sec.gov as "TrueFDV extension &lt;email&gt;".</div>
+
+  <fieldset>
+    <legend>Options &amp; warrants</legend>
+    <div class="row"><input type="radio" name="method" id="m-tsm" value="tsm"><label for="m-tsm" style="margin:0">Treasury stock method (default)</label></div>
+    <div class="row"><input type="radio" name="method" id="m-gross" value="gross"><label for="m-gross" style="margin:0">Gross (every option and warrant counted)</label></div>
+  </fieldset>
+
+  <div class="row"><input type="checkbox" id="includeReserve"><label for="includeReserve" style="margin:0">Include shares still available for grant (plan reserve)</label></div>
+  <div class="row"><input type="checkbox" id="debug"><label for="debug" style="margin:0">Debug: log parsed symbol/price to console</label></div>
+
+  <button id="save">Save</button><span id="status"></span><br>
+  <button id="clear" class="secondary">Clear cached data</button>
+  <script src="popup.js"></script>
+</body>
+</html>
