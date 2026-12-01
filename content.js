@@ -289,6 +289,13 @@
   const grid = (rows) => `<div class="g">${rows.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('')}</div>`;
   const warnIcon = (w) => (w.length ? `<span class="wi" title="${esc(w.join('\n'))}">⚠</span>` : '');
 
+  let lastCalcLog = '';
+  function logCalc(o) {
+    if (!state.settings.debug) return;
+    const k = JSON.stringify(o);
+    if (k !== lastCalcLog) console.log('[TrueFDV] calc', (lastCalcLog = k, o));
+  }
+
   function render() {
     if (!calc) return;
     queueMicrotask(place); // size changes with content; re-dock after this render
@@ -328,6 +335,8 @@
     if (d.unavailable) return renderNoSec(d.unavailable);
     const { method, includeReserve } = state.settings;
     const r = computeStock(d.components, { price: state.price, method, includeReserve });
+    logCalc({ ticker: state.ticker, priceUsed: state.price, priceSrc: 'chart', basicShares: r.basic,
+      fdvShares: r.fdvShares, mc: r.mc, fdv: r.fdv, method });
     const tv = readTvMarketCap(state.ticker);
     const warns = [...r.warn];
     // Flag a big disagreement with TradingView (beyond its 3-digit rounding).
@@ -376,7 +385,10 @@
     const m = d.market;
     const usdQuote = d.pair.usdLike;
     const price = usdQuote && state.price != null ? state.price : m.usdPrice;
+    const priceSrc = usdQuote && state.price != null ? 'chart' : 'CoinGecko';
     const r = computeCrypto(m, price);
+    logCalc({ ticker: state.ticker, priceUsed: price, priceSrc, chartPrice: state.price, coingeckoPrice: m.usdPrice,
+      circulating: m.circulating_supply, total: m.total_supply, max: m.max_supply, mc: r.mc, fdv: r.fdv });
     const warns = [];
     if (!usdQuote) warns.push(`Chart quoted in ${d.pair.quote}; using CoinGecko USD price ($${m.usdPrice?.toLocaleString('en-US')}).`);
     if (d.coin.alternatives > 0 && !(d.coin.rank && d.coin.rank <= 100))
@@ -398,7 +410,7 @@
         ['Circulating', fmtShares(m.circulating_supply)],
         ['Total', fmtShares(m.total_supply)],
         ['Max', m.max_supply ? fmtShares(m.max_supply) : 'none'],
-        ['Price used', usdQuote && state.price != null ? 'chart' : 'CoinGecko'],
+        ['Price used', `${price ?? '—'} (${priceSrc})`],
       ]) +
       (warns.length ? `<div class="w">${warns.map(esc).join('<br>')}</div>` : '');
   }
