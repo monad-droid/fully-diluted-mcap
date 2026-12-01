@@ -15,6 +15,10 @@
     legendExchange: '[class*="titlesWrapper"] [class*="exchangeTitle"]',
     // Main chart pane; the panel is anchored to its top-right corner (left of the price scale).
     mainPane: '.chart-gui-wrapper',
+    // Right-sidebar symbol details ("Key stats"). Only present when that panel is open.
+    detailWidget: '.widgetbar-widget-detail',
+    detailItem: '[class*="item-"]',
+    detailItemTitle: '[class*="title-"]',
   };
 
   const US_EXCHANGES = new Set(['NASDAQ', 'NYSE', 'AMEX', 'NYSEARCA', 'ARCA', 'BATS', 'CBOE', 'CBOEBZX', 'OTC', 'NYSEAMERICAN', 'NYSEMKT', 'IEX']);
@@ -39,6 +43,28 @@
     for (const el of document.querySelectorAll(SELECTORS.legendValueItem)) {
       const m = /^C\s*([0-9][0-9,]*(?:\.[0-9]+)?)$/.exec(el.textContent.trim());
       if (m) return Number(m[1].replace(/,/g, ''));
+    }
+    return null;
+  }
+
+  /**
+   * TradingView's own market cap from the right-sidebar "Key stats" (e.g. "1.42 T"), read off the
+   * page the user is viewing. Used only when the details panel is showing the charted ticker.
+   * TradingView rounds it to 3 significant figures and quotes it in the listing's currency.
+   */
+  function readTvMarketCap(ticker) {
+    const w = document.querySelector(SELECTORS.detailWidget);
+    if (!w || !ticker) return null;
+    const leaves = [...w.querySelectorAll('*')].filter((e) => !e.children.length);
+    if (!leaves.some((e) => e.textContent.trim().toUpperCase() === ticker)) return null; // other symbol
+    for (const item of w.querySelectorAll(SELECTORS.detailItem)) {
+      const title = item.querySelector(SELECTORS.detailItemTitle);
+      if (!title || !/^market cap/i.test(title.textContent.trim())) continue;
+      const raw = item.textContent.slice(title.textContent.length).replace(/[\u202A-\u202E\s]/g, '');
+      const m = /^([0-9][0-9,]*(?:\.[0-9]+)?)([KMBT])?/i.exec(raw);
+      if (!m) return null;
+      const mult = { K: 1e3, M: 1e6, B: 1e9, T: 1e12 }[(m[2] || '').toUpperCase()] || 1;
+      return { val: Number(m[1].replace(/,/g, '')) * mult, text: raw };
     }
     return null;
   }
@@ -206,9 +232,7 @@
     panel.title = state.ticker ? `True FDV · ${state.ticker} (click: breakdown · drag: move · double-click: re-dock)` : 'True FDV';
     if (state.error) {
       const msg = /SEC blocked/.test(state.error) ? 'Set your email in the extension popup (SEC requires it)' : state.error;
-      summary.innerHTML = grid([['Mkt cap', `—<span class="wi" title="${esc(msg)}">⚠</span>`], ['FDV', '—']]);
-      detail.innerHTML = `<div class="e">${esc(msg)}</div>`;
-      return;
+      return renderNoSec(msg);
     }
     if (state.loading || !state.data) {
       summary.innerHTML = `<span class="m">${state.ticker ? 'Loading ' + esc(state.ticker) + '…' : 'True FDV'}</span>`;
@@ -219,16 +243,31 @@
     else renderStock(state.data);
   }
 
+  const ccyLabel = () => (state.exchange && !US_EXCHANGES.has(state.exchange) ? 'local ccy' : 'USD');
+
+  /** No SEC share count: fall back to TradingView's own figure from the Key stats panel. */
+  function renderNoSec(reason) {
+    const tv = readTvMarketCap(state.ticker);
+    const warns = [reason];
+    if (tv) warns.push(`Market cap is TradingView's figure from its Key stats panel (rounded to 3 digits). FDV needs SEC filings.`);
+    else warns.push("Open TradingView's symbol details panel (right sidebar) to show its market cap here.");
+    summary.innerHTML = grid([
+      ['Mkt cap', tv ? `${esc(tv.text)} ${ccyLabel()} <span class="m">TV</span>${warnIcon(warns)}` : `—${warnIcon(warns)}`],
+      ['FDV', '—'],
+    ]);
+    detail.innerHTML = `<div class="w">${warns.map(esc).join('<br>')}</div>`;
+  }
+
   function renderStock(d) {
     const { fmtShares, computeStock } = calc;
-    if (d.unavailable) {
-      summary.innerHTML = grid([['Mkt cap', `—<span class="wi" title="${esc(d.unavailable)}">⚠</span>`], ['FDV', '—']]);
-      detail.innerHTML = `<div class="w">${esc(d.unavailable)}</div>`;
-      return;
-    }
+    if (d.unavailable) return renderNoSec(d.unavailable);
     const { method, includeReserve } = state.settings;
     const r = computeStock(d.components, { price: state.price, method, includeReserve });
+    const tv = readTvMarketCap(state.ticker);
     const warns = [...r.warn];
+    // Flag a big disagreement with TradingView (beyond its 3-digit rounding).
+    if (tv && r.mc && Math.abs(r.mc / tv.val - 1) > 0.05)
+      warns.push(`Market cap differs from TradingView's ${tv.text} by ${((r.mc / tv.val - 1) * 100).toFixed(1)}%. Check share classes / ADR ratio.`);
     if (state.price == null) warns.push('No live price detected yet.');
     if (state.exchange && !US_EXCHANGES.has(state.exchange) && !CRYPTO_EXCHANGES.has(state.exchange))
       warns.push(`Chart is on ${state.exchange}; SEC share counts are for the US listing.`);
@@ -262,6 +301,7 @@
     detail.innerHTML =
       `<div class="m">${esc(d.name || d.title)} · SEC · ${method === 'gross' ? 'options gross' : 'TSM'}${includeReserve ? ' · +reserve' : ''}</div>` +
       grid(d.partial ? rows.slice(0, 1) : [...rows, ['<b>Fully diluted</b>', `<b>${fmtShares(r.fdvShares)}</b>`]]) +
+      (tv ? grid([['<span title="TradingView Key stats, for cross-checking">TradingView mkt cap</span>', esc(tv.text)]]) : '') +
       (warns.length ? `<div class="w">${warns.map(esc).join('<br>')}</div>` : '');
   }
 

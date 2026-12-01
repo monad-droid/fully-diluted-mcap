@@ -73,7 +73,11 @@ User-Agent: the extension installs a `declarativeNetRequest` dynamic rule (`sec.
 ## Fallbacks (market cap in all cases where a share count exists)
 
 - **SEC filer with no usable 10-K/10-Q** (new IPO, failed instance download, untagged count): the share count comes from SEC companyfacts, using the latest `dei` cover count or the `us-gaap` balance-sheet total, with its date shown. FDV shows "—" in this mode instead of silently equalling MC.
-- **Not an SEC filer on a known stock exchange** (e.g. XETR:BMW): shows "—" with the reason. It is never routed to CoinGecko, where an unrelated token could share the ticker. There is currently no share-count source for non-SEC companies.
+- **No SEC share count at all** (fresh IPOs such as NASDAQ:ANT before their first 10-Q; non-SEC listings such as XETR:BMW): market cap is read from TradingView's own **Key stats** panel in the right sidebar, marked "TV". FDV shows "—".
+  - This only works while that panel is open and shows the charted ticker. Otherwise the box tells you to open it.
+  - TradingView rounds the figure to 3 digits, quotes it in the listing's currency, and doesn't disclose its share-count methodology.
+  - Non-SEC listings are never routed to CoinGecko, where an unrelated token could share the ticker.
+- **Cross-check:** when SEC data is used and the Key stats panel is open, the breakdown also shows TradingView's figure. A ⚠ appears if the two differ by more than 5%, which usually means a share-class or ADR problem.
 - **No email set:** stocks show "—" and ask for the email; crypto still works.
 - **Non-US listings of SEC filers** (e.g. TSX:SHOP): the value is labelled "local ccy" because the chart price is not in USD. London quotes are in pence, so values there are 100× in GBP terms.
 
