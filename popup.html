@@ -29,6 +29,15 @@
     <div class="row"><input type="radio" name="method" id="m-gross" value="gross"><label for="m-gross" style="margin:0">Gross (every option and warrant counted)</label></div>
   </fieldset>
 
+  <label for="layout">Panel position</label>
+  <select id="layout" style="width:100%;padding:5px;background:#1e222d;color:#fff;border:1px solid #2a2e39;border-radius:4px">
+    <option value="line-tr">One line, top-right (default)</option>
+    <option value="box-tr">Box, top-right</option>
+    <option value="box-br">Box, bottom-right</option>
+    <option value="line-b">One line, bottom</option>
+  </select>
+  <div class="hint">Top positions move below TradingView's legend when they would overlap it. Bottom positions sit above indicator panes. Drag to move; double-click to re-dock.</div>
+
   <div class="row"><input type="checkbox" id="includeReserve"><label for="includeReserve" style="margin:0">Include shares still available for grant (plan reserve)</label></div>
   <div class="row"><input type="checkbox" id="debug"><label for="debug" style="margin:0">Debug: log parsed symbol/price to console</label></div>
 

@@ -10,7 +10,7 @@ const STOCK_TTL = 12 * 3600 * 1000;
 const CRYPTO_TTL = 5 * 60 * 1000;
 const UA_RULE_ID = 1;
 
-const DEFAULTS = { email: '', debug: false, method: 'tsm', includeReserve: false };
+const DEFAULTS = { email: '', debug: false, method: 'tsm', includeReserve: false, layout: 'line-tr' };
 const settings = () => chrome.storage.sync.get(DEFAULTS);
 const userAgentFor = (email) => `TrueFDV extension ${email}`;
 

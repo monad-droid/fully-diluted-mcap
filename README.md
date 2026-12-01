@@ -28,11 +28,18 @@ and **Fully Diluted Valuation** for the charted symbol. US stocks come from SEC 
 
 ## Panel
 
-A compact box docked to the top-right of the main chart pane, just left of the price scale. It follows the pane when side panels open or close.
-- **Collapsed:** Mkt cap / FDV / FDV÷MC, plus % circulating for crypto. A ⚠ appears when something needs attention; hover it for the reason.
-- **Click:** breakdown with sources.
-- **Drag:** move it.
-- **Double-click:** re-dock.
+Four layouts, picked in the popup:
+- **One line, top-right** (default): `MC 230.6M · FDV* 908.8M · 3.94x · 25.4% circ`, about 20 px tall.
+- **Box, top-right**
+- **Box, bottom-right**
+- **One line, bottom** (centered)
+
+Placement rules:
+- All four dock to the *main price pane*, so bottom layouts sit above indicator panes (RSI, etc.) rather than on top of them.
+- Top layouts move below TradingView's legend row whenever they would overlap it (long names, narrow windows).
+- Bottom layouts anchor by their bottom edge so the breakdown opens upward.
+
+Controls: click for the breakdown, drag to move, double-click to re-dock. Changing the layout also re-docks. A ⚠ appears when something needs attention; hover it for the reason.
 
 The Mkt cap row is always present. When no share count is available it shows "—" and the reason.
 

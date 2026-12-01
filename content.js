@@ -15,6 +15,8 @@
     legendExchange: '[class*="titlesWrapper"] [class*="exchangeTitle"]',
     // Main chart pane; the panel is anchored to its top-right corner (left of the price scale).
     mainPane: '.chart-gui-wrapper',
+    // Main series legend row (title + OHLC values; wraps to 2 lines on narrow windows).
+    legendRow: '[class*="legendMainSourceWrapper"] [class*="series"]',
     // Right-sidebar symbol details ("Key stats"). Only present when that panel is open.
     detailWidget: '.widgetbar-widget-detail',
     detailItem: '[class*="item-"]',
@@ -24,7 +26,7 @@
   const US_EXCHANGES = new Set(['NASDAQ', 'NYSE', 'AMEX', 'NYSEARCA', 'ARCA', 'BATS', 'CBOE', 'CBOEBZX', 'OTC', 'NYSEAMERICAN', 'NYSEMKT', 'IEX']);
 
   const state = {
-    settings: { debug: false, method: 'tsm', includeReserve: false, email: '' },
+    settings: { debug: false, method: 'tsm', includeReserve: false, email: '', layout: 'line-tr' },
     ticker: null,
     exchange: null,
     price: null,
@@ -135,7 +137,7 @@
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>
     :host { all: initial; }
-    .p { position: fixed; z-index: 2147483000; min-width: 168px; max-width: 260px; padding: 3px 6px;
+    .p { position: fixed; z-index: 2147483000; min-width: 168px; max-width: 260px; padding: 3px 6px; box-sizing: border-box;
          font: 11px/1.45 -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, sans-serif;
          background: rgba(42,46,57,.82); color: #b2b5be; border-radius: 3px; cursor: pointer; user-select: none; }
     .g { display: grid; grid-template-columns: auto auto; column-gap: 10px; }
@@ -145,6 +147,10 @@
     .m { color: #787b86; } .e { color: #f23645; } .wi { color: #f7a600; margin-left: 3px; }
     .d { display: none; margin-top: 3px; padding-top: 3px; border-top: 1px solid #434651; font-size: 10px; }
     .open .d { display: block; }
+    .line { max-width: none; min-width: 0; padding: 2px 6px; }
+    .line .s { white-space: nowrap; } .line .s .k { color: #787b86; } .line .s .v { color: #d1d4dc; font-variant-numeric: tabular-nums; }
+    .line .s .sep { color: #50535e; margin: 0 5px; }
+    .line .d { min-width: 240px; }
     .d .g { column-gap: 6px; } .d .g > :nth-child(odd) { text-align: left; } .d .g > :nth-child(even) { text-align: right; }
     .d a { color: #2962ff; } .w { color: #f7a600; margin-top: 2px; }
   </style><div class="p"><div class="s"></div><div class="d"></div></div>`;
@@ -161,15 +167,47 @@
     }
   })();
   // Auto mode: hug the main pane's top-right corner. Once dragged, the user's spot is kept.
+  const rectOf = (sel) => {
+    const r = document.querySelector(sel)?.getBoundingClientRect();
+    return r && r.width && r.height ? r : null;
+  };
+  const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
   function place() {
+    const layout = state.settings.layout || 'line-tr';
+    panel.classList.toggle('line', layout.startsWith('line'));
+    panel.style.left = panel.style.bottom = '';
     if (pos) {
       panel.style.right = pos.r + 'px';
       panel.style.top = pos.t + 'px';
       return;
     }
-    const pane = document.querySelector(SELECTORS.mainPane)?.getBoundingClientRect();
-    panel.style.right = (pane && pane.width ? Math.max(0, innerWidth - pane.right + 8) : 78) + 'px';
-    panel.style.top = (pane && pane.height ? pane.top + 8 : 78) + 'px';
+    const pane = rectOf(SELECTORS.mainPane) || { left: 0, top: 70, right: innerWidth - 70, bottom: innerHeight - 40, width: 1 };
+    const w = panel.offsetWidth;
+    const h = panel.offsetHeight;
+    let left;
+    let top;
+    if (layout === 'line-b') {
+      left = pane.left + (pane.right - pane.left - w) / 2; // centered, above the time axis / indicator panes
+      top = pane.bottom - h - 8;
+    } else if (layout === 'box-br') {
+      left = pane.right - w - 8;
+      top = pane.bottom - h - 8;
+    } else {
+      left = pane.right - w - 8;
+      top = pane.top + 8;
+      // Don't cover TradingView's legend (long names / narrow windows): drop below it.
+      const legend = rectOf(SELECTORS.legendRow);
+      if (legend && overlaps({ left, top, right: left + w, bottom: top + h }, legend)) top = legend.bottom + 4;
+    }
+    panel.style.right = Math.max(0, innerWidth - (left + w)) + 'px';
+    if (layout === 'line-b' || layout === 'box-br') {
+      // Anchor by the bottom edge so the breakdown opens upward, staying on the chart.
+      panel.style.top = '';
+      panel.style.bottom = Math.max(0, innerHeight - pane.bottom + 8) + 'px';
+    } else {
+      panel.style.top = Math.max(0, top) + 'px';
+    }
   }
   place();
   window.addEventListener('resize', place);
@@ -190,14 +228,16 @@
     if (e.target.closest('a')) return;
     const sx = e.clientX;
     const sy = e.clientY;
-    const r0 = parseInt(panel.style.right);
-    const t0 = parseInt(panel.style.top);
+    const rect = panel.getBoundingClientRect();
+    const r0 = innerWidth - rect.right;
+    const t0 = rect.top;
     let moved = false;
     const move = (ev) => {
       const dx = ev.clientX - sx;
       const dy = ev.clientY - sy;
       if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return;
       moved = true;
+      panel.style.bottom = '';
       panel.style.right = Math.max(0, Math.min(innerWidth - 60, r0 - dx)) + 'px';
       panel.style.top = Math.max(0, Math.min(innerHeight - 20, t0 + dy)) + 'px';
     };
@@ -220,14 +260,27 @@
     if (n == null || !Number.isFinite(n)) return '—';
     const a = Math.abs(n);
     const [d, u] = a >= 1e12 ? [1e12, 'T'] : a >= 1e9 ? [1e9, 'B'] : a >= 1e6 ? [1e6, 'M'] : [1e3, 'K'];
-    return (n / d).toFixed(3) + u + ' USD';
+    return (n / d).toPrecision(4) + u + ' USD';
   };
   const ratioCls = (r, warnAt, hotAt) => (r == null ? '' : r >= hotAt ? 'hot' : r >= warnAt ? 'mid' : 'ok');
+  // Summary rows: [label, valueHtml, shortLabel?, suffix?]. Box layouts render a label/value grid;
+  // line layouts render "MC 230.6M · FDV 908.8M · 3.94x · 25.4% circ" (shortLabel '' = value only).
+  function sum(rows) {
+    if (!panel.classList.contains('line')) return grid(rows.map(([k, v]) => [k, v]));
+    return rows
+      .map(([k, v, short, suffix]) => {
+        const lab = short ?? k;
+        v = v.replace(/ USD\b/g, ''); // line is USD unless it says local ccy
+        return `${lab ? `<span class="k">${lab}</span> ` : ''}<span class="v">${v}</span>${suffix ? ` <span class="k">${suffix}</span>` : ''}`;
+      })
+      .join('<span class="sep">·</span>');
+  }
   const grid = (rows) => `<div class="g">${rows.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('')}</div>`;
   const warnIcon = (w) => (w.length ? `<span class="wi" title="${esc(w.join('\n'))}">⚠</span>` : '');
 
   function render() {
     if (!calc) return;
+    queueMicrotask(place); // size changes with content; re-dock after this render
     panel.classList.toggle('open', state.open);
     panel.title = state.ticker ? `True FDV · ${state.ticker} (click: breakdown · drag: move · double-click: re-dock)` : 'True FDV';
     if (state.error) {
@@ -241,6 +294,7 @@
     }
     if (state.data.kind === 'crypto') renderCrypto(state.data);
     else renderStock(state.data);
+    place();
   }
 
   const ccyLabel = () => (state.exchange && !US_EXCHANGES.has(state.exchange) ? 'local ccy' : 'USD');
@@ -251,8 +305,8 @@
     const warns = [reason];
     if (tv) warns.push(`Market cap is TradingView's figure from its Key stats panel (rounded to 3 digits). FDV needs SEC filings.`);
     else warns.push("Open TradingView's symbol details panel (right sidebar) to show its market cap here.");
-    summary.innerHTML = grid([
-      ['Mkt cap', tv ? `${esc(tv.text)} ${ccyLabel()} <span class="m">TV</span>${warnIcon(warns)}` : `—${warnIcon(warns)}`],
+    summary.innerHTML = sum([
+      ['Mkt cap', tv ? `${esc(tv.text)} ${ccyLabel()} <span class="m">TV</span>${warnIcon(warns)}` : `—${warnIcon(warns)}`, 'MC'],
       ['FDV', '—'],
     ]);
     detail.innerHTML = `<div class="w">${warns.map(esc).join('<br>')}</div>`;
@@ -280,12 +334,13 @@
     const local = state.exchange && !US_EXCHANGES.has(state.exchange);
     const money = (n) => (local ? usd(n).replace(' USD', ' (local ccy)') : usd(n));
 
-    summary.innerHTML = grid([
-      ['Mkt cap', money(r.mc)],
+    summary.innerHTML = sum([
+      ['Mkt cap', money(r.mc), 'MC'],
       ['FDV', d.partial ? '—' : money(r.fdv)],
       [
         'FDV / MC',
         `<span class="${d.partial ? '' : ratioCls(r.ratio, 1.1, 1.5)}">${!d.partial && r.ratio ? r.ratio.toFixed(2) + 'x' : '—'}</span>${warnIcon(warns)}`,
+        '',
       ],
     ]);
     const rows = r.lines.map((l) => {
@@ -320,11 +375,11 @@
     const pc = r.pctCirculating;
     const pcCls = pc == null ? '' : pc >= 80 ? 'ok' : pc >= 50 ? 'mid' : 'hot';
 
-    summary.innerHTML = grid([
-      ['Mkt cap', usd(r.mc)],
+    summary.innerHTML = sum([
+      ['Mkt cap', usd(r.mc), 'MC'],
       [m.max_supply ? 'FDV' : 'FDV*', usd(r.fdv)],
-      ['FDV / MC', `<span class="${ratioCls(r.ratio, 1.25, 2)}">${r.ratio ? r.ratio.toFixed(2) + 'x' : '—'}</span>${warnIcon(warns)}`],
-      ['% circulating', `<span class="${pcCls}">${pc != null ? pc.toFixed(1) + '%' : '—'}</span>`],
+      ['FDV / MC', `<span class="${ratioCls(r.ratio, 1.25, 2)}">${r.ratio ? r.ratio.toFixed(2) + 'x' : '—'}</span>${warnIcon(warns)}`, ''],
+      ['% circulating', `<span class="${pcCls}">${pc != null ? pc.toFixed(1) + '%' : '—'}</span>`, '', 'circ'],
     ]);
     detail.innerHTML =
       `<div class="m">${esc(m.name)} · CoinGecko${d.coin.rank ? ' #' + d.coin.rank : ''}</div>` +
@@ -344,6 +399,14 @@
     chrome.storage.onChanged.addListener((ch, area) => {
       if (area !== 'sync') return;
       for (const k of Object.keys(ch)) state.settings[k] = ch[k].newValue;
+      if (ch.layout) {
+        // New layout: forget any dragged position so it docks where chosen.
+        pos = null;
+        try {
+          localStorage.removeItem(POS_KEY);
+        } catch {}
+        place();
+      }
       if (ch.email && state.error) request(); // email just set: retry
       render();
     });
