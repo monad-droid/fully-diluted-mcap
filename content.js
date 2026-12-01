@@ -15,8 +15,6 @@
     legendExchange: '[class*="titlesWrapper"] [class*="exchangeTitle"]',
     // Main chart pane; the panel is anchored to its top-right corner (left of the price scale).
     mainPane: '.chart-gui-wrapper',
-    // Main series legend row (title + OHLC values; wraps to 2 lines on narrow windows).
-    legendRow: '[class*="legendMainSourceWrapper"] [class*="series"]',
     // Right-sidebar symbol details ("Key stats"). Only present when that panel is open.
     detailWidget: '.widgetbar-widget-detail',
     detailItem: '[class*="item-"]',
@@ -158,7 +156,7 @@
   const summary = root.querySelector('.s');
   const detail = root.querySelector('.d');
 
-  const POS_KEY = 'trueFdvPos2';
+  const POS_KEY = 'trueFdvPos3'; // bumped: ignore positions dragged in earlier versions
   let pos = (() => {
     try {
       return JSON.parse(localStorage.getItem(POS_KEY)) || null;
@@ -171,44 +169,57 @@
     const r = document.querySelector(sel)?.getBoundingClientRect();
     return r && r.width && r.height ? r : null;
   };
-  const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+  // Fixed offsets from the main pane only. Nothing here depends on the legend or on the panel's own
+  // width, so the panel cannot jump while TradingView fills in the legend or prices change.
+  let shown = false;
+  let lastPaneRight = null;
+  let paneStableSince = 0;
+  // Until first shown, check often so the wait for a settled price scale stays short.
+  const startupTimer = setInterval(() => {
+    place();
+    if (shown) clearInterval(startupTimer);
+  }, 200);
+  const TOP_OFFSET = 32; // one legend row below the pane top, right under TradingView's corner buttons
+  const EDGE = 8;
 
   function place() {
     const layout = state.settings.layout || 'line-tr';
     panel.classList.toggle('line', layout.startsWith('line'));
-    panel.style.left = panel.style.bottom = '';
+    panel.style.left = panel.style.bottom = panel.style.transform = '';
     if (pos) {
+      panel.style.visibility = 'visible';
       panel.style.right = pos.r + 'px';
       panel.style.top = pos.t + 'px';
       return;
     }
-    const pane = rectOf(SELECTORS.mainPane) || { left: 0, top: 70, right: innerWidth - 70, bottom: innerHeight - 40, width: 1 };
-    const w = panel.offsetWidth;
-    const h = panel.offsetHeight;
-    let left;
-    let top;
-    if (layout === 'line-b') {
-      left = pane.left + (pane.right - pane.left - w) / 2; // centered, above the time axis / indicator panes
-      top = pane.bottom - h - 8;
-    } else if (layout === 'box-br') {
-      left = pane.right - w - 8;
-      top = pane.bottom - h - 8;
-    } else {
-      left = pane.right - w - 8;
-      top = pane.top + 8;
-      // Don't cover TradingView's legend (long names / narrow windows): drop below it.
-      const legend = rectOf(SELECTORS.legendRow);
-      if (legend && overlaps({ left, top, right: left + w, bottom: top + h }, legend)) top = legend.bottom + 4;
+    const pane = rectOf(SELECTORS.mainPane);
+    // Stay hidden until the chart pane exists and the first result is in (by then TradingView has
+    // sized its price scale), so the panel appears once, in its final spot.
+    const ready = pane && state.ticker && !state.loading && (state.data || state.error) && state.price != null;
+    if (pane && pane.right !== lastPaneRight) {
+      lastPaneRight = pane.right;
+      paneStableSince = Date.now();
     }
-    panel.style.right = Math.max(0, innerWidth - (left + w)) + 'px';
-    if (layout === 'line-b' || layout === 'box-br') {
-      // Anchor by the bottom edge so the breakdown opens upward, staying on the chart.
-      panel.style.top = '';
-      panel.style.bottom = Math.max(0, innerHeight - pane.bottom + 8) + 'px';
+    if (ready && Date.now() - paneStableSince >= 800) shown = true;
+    panel.style.visibility = shown ? 'visible' : 'hidden';
+    if (!pane) return;
+    if (layout === 'line-b') {
+      panel.style.right = '';
+      panel.style.left = Math.round((pane.left + pane.right) / 2) + 'px';
+      panel.style.transform = 'translateX(-50%)';
     } else {
-      panel.style.top = Math.max(0, top) + 'px';
+      panel.style.right = Math.max(0, Math.round(innerWidth - pane.right + EDGE)) + 'px';
+    }
+    if (layout === 'line-b' || layout === 'box-br') {
+      // Anchored by the bottom edge so the breakdown opens upward, staying on the chart.
+      panel.style.top = '';
+      panel.style.bottom = Math.max(0, Math.round(innerHeight - pane.bottom + EDGE)) + 'px';
+    } else {
+      panel.style.top = Math.round(pane.top + TOP_OFFSET) + 'px';
     }
   }
+
   place();
   window.addEventListener('resize', place);
   panel.addEventListener('dblclick', () => {
@@ -237,7 +248,7 @@
       const dy = ev.clientY - sy;
       if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return;
       moved = true;
-      panel.style.bottom = '';
+      panel.style.bottom = panel.style.left = panel.style.transform = '';
       panel.style.right = Math.max(0, Math.min(innerWidth - 60, r0 - dx)) + 'px';
       panel.style.top = Math.max(0, Math.min(innerHeight - 20, t0 + dy)) + 'px';
     };

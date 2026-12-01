@@ -36,7 +36,8 @@ Four layouts, picked in the popup:
 
 Placement rules:
 - All four dock to the *main price pane*, so bottom layouts sit above indicator panes (RSI, etc.) rather than on top of them.
-- Top layouts move below TradingView's legend row whenever they would overlap it (long names, narrow windows).
+- Top layouts sit at a fixed spot: right-aligned to the price scale, one legend row down, under TradingView's top-right chart buttons. They overlay whatever is there and never move to dodge the legend, because dodging made the panel jump while the page loaded.
+- The panel stays hidden until its numbers are ready and the price scale has stopped resizing, so it appears once, in its final spot.
 - Bottom layouts anchor by their bottom edge so the breakdown opens upward.
 
 Controls: click for the breakdown, drag to move, double-click to re-dock. Changing the layout also re-docks. A ⚠ appears when something needs attention; hover it for the reason.
