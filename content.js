@@ -299,14 +299,31 @@
       detail: [
         ['Volume today (units)', esc(vol?.text ?? '—')],
         ['Avg volume 30D (units)', esc(avg?.text ?? '—')],
+        ...turnoverRows(vol, avg),
       ],
     };
+  }
+
+  /** Turnover = unit volume / supply (price cancels out, so the 30D figure is exact). */
+  function turnoverRows(vol, avg) {
+    if (!(sumSupply > 0)) return [];
+    const pct = (v) => {
+      const x = (100 * v) / sumSupply;
+      return x >= 10 ? x.toFixed(1) + '%' : x >= 0.1 ? x.toFixed(2) + '%' : x.toPrecision(2) + '%';
+    };
+    const tip = esc(`Volume / ${sumSupplyNote}. 30D = average daily turnover.`);
+    return [
+      [`<span title="${tip}">Turnover today</span>`, vol ? `<span title="${tip}">${pct(vol.val)}</span>` : '—'],
+      [`<span title="${tip}">Turnover 30D (per day)</span>`, avg ? `<span title="${tip}">${pct(avg.val)}</span>` : '—'],
+    ];
   }
 
   const ratioCls = (r, warnAt, hotAt) => (r == null ? '' : r >= hotAt ? 'hot' : r >= warnAt ? 'mid' : 'ok');
   // Summary rows: [label, valueHtml, shortLabel?, suffix?]. Box layouts render a label/value grid;
   // line layouts render "MC 230.6M · FDV 908.8M · 3.94x · 25.4% circ" (shortLabel '' = value only).
   let sumPrice = null; // price used by the current render, for dollar volume
+  let sumSupply = null; // shares / circulating coins behind the market cap, for turnover
+  let sumSupplyNote = '';
   let lastVol = null;
   function sum(rows) {
     lastVol = volumeRows(sumPrice);
@@ -361,6 +378,9 @@
   function renderNoSec(reason) {
     sumPrice = state.price;
     const tv = readTvMarketCap(state.ticker);
+    // Implied from TradingView's rounded market cap, so turnover here is approximate too.
+    sumSupply = tv && state.price > 0 ? tv.val / state.price : null;
+    sumSupplyNote = 'shares implied from TradingView market cap / price';
     const warns = [reason];
     if (tv) warns.push(`Market cap is TradingView's figure from its Key stats panel (rounded to 3 digits). FDV needs SEC filings.`);
     else warns.push("Open TradingView's symbol details panel (right sidebar) to show its market cap here.");
@@ -377,6 +397,8 @@
     const { method, includeReserve } = state.settings;
     const r = computeStock(d.components, { price: state.price, method, includeReserve });
     sumPrice = state.price;
+    sumSupply = r.basic || null;
+    sumSupplyNote = 'basic shares, all classes (volume is the charted class only)';
     logCalc({ ticker: state.ticker, priceUsed: state.price, priceSrc: 'chart', basicShares: r.basic,
       fdvShares: r.fdvShares, mc: r.mc, fdv: r.fdv, method });
     const tv = readTvMarketCap(state.ticker);
@@ -430,6 +452,8 @@
     const priceSrc = usdQuote && state.price != null ? 'chart' : 'CoinGecko';
     const r = computeCrypto(m, price);
     sumPrice = price;
+    sumSupply = m.circulating_supply || null;
+    sumSupplyNote = 'circulating supply (volume is this exchange only)';
     logCalc({ ticker: state.ticker, priceUsed: price, priceSrc, chartPrice: state.price, coingeckoPrice: m.usdPrice,
       circulating: m.circulating_supply, total: m.total_supply, max: m.max_supply, mc: r.mc, fdv: r.fdv });
     const warns = [];

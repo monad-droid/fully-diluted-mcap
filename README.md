@@ -52,6 +52,12 @@ The Mkt cap row is always present. When no share count is available it shows "�
 - Volume is for that listing or exchange only (e.g. Coinbase BTC/USD), not all markets combined.
 - Shown to 3 significant digits, matching TradingView's own rounding.
 
+**Turnover** (in the breakdown only) = unit volume ÷ supply. Supply is basic shares across all classes for stocks, or circulating supply for crypto. Price cancels out, so the 30D figure is exact.
+- It's computed from data already loaded, with no extra network requests.
+- For multi-class stocks it compares one class's volume against all classes, so it understates. For crypto it compares one exchange's volume against total supply, so it also understates.
+- There is no float-based turnover: no free-float source was found.
+- Some symbols (e.g. fresh IPOs like ANT) have no volume fields in TradingView's panel; the rows are then omitted.
+
 ## How symbol and price are detected
 
 `document.title`, observed on 2026-11-30, is `AAPL 354.00 ▼ −1.27%` (U+2212 minus, comma thousands), and briefly just `AAPL` before the first price arrives. A MutationObserver on `<title>` handles updates:
