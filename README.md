@@ -44,6 +44,14 @@ Controls: click for the breakdown, drag to move, double-click to re-dock. Changi
 
 The Mkt cap row is always present. When no share count is available it shows "—" and the reason.
 
+## Dollar volume
+
+`Vol` (today) and `30D` (average) come from TradingView's symbol details panel. Its figures are in *units* (shares or coins), so the extension multiplies them by the price used for MC/FDV.
+- The panel must be open and showing the charted ticker; otherwise the volume fields are left off.
+- `30D` = TradingView's 30-day average *unit* volume × today's price. That approximates average dollar volume; an exact figure would need each day's own price.
+- Volume is for that listing or exchange only (e.g. Coinbase BTC/USD), not all markets combined.
+- Shown to 3 significant digits, matching TradingView's own rounding.
+
 ## How symbol and price are detected
 
 `document.title`, observed on 2026-11-30, is `AAPL 354.00 ▼ −1.27%` (U+2212 minus, comma thousands), and briefly just `AAPL` before the first price arrives. A MutationObserver on `<title>` handles updates:

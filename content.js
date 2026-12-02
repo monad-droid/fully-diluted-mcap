@@ -52,14 +52,17 @@
    * page the user is viewing. Used only when the details panel is showing the charted ticker.
    * TradingView rounds it to 3 significant figures and quotes it in the listing's currency.
    */
-  function readTvMarketCap(ticker) {
+  const readTvMarketCap = (ticker) => readTvStat(ticker, /^market cap/i);
+
+  /** One "Key stats"/header stat from TradingView's details panel, by exact title pattern. */
+  function readTvStat(ticker, titleRe) {
     const w = document.querySelector(SELECTORS.detailWidget);
     if (!w || !ticker) return null;
     const leaves = [...w.querySelectorAll('*')].filter((e) => !e.children.length);
     if (!leaves.some((e) => e.textContent.trim().toUpperCase() === ticker)) return null; // other symbol
     for (const item of w.querySelectorAll(SELECTORS.detailItem)) {
       const title = item.querySelector(SELECTORS.detailItemTitle);
-      if (!title || !/^market cap/i.test(title.textContent.trim())) continue;
+      if (!title || !titleRe.test(title.textContent.trim())) continue;
       const raw = item.textContent.slice(title.textContent.length).replace(/[\u202A-\u202E\s]/g, '');
       const m = /^([0-9][0-9,]*(?:\.[0-9]+)?)([KMBT])?/i.exec(raw);
       if (!m) return null;
@@ -267,16 +270,47 @@
 
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   // "1.194T USD" style, matching TradingView's own figures.
-  const usd = (n) => {
+  const usd = (n, digits = 4) => {
     if (n == null || !Number.isFinite(n)) return '—';
     const a = Math.abs(n);
     const [d, u] = a >= 1e12 ? [1e12, 'T'] : a >= 1e9 ? [1e9, 'B'] : a >= 1e6 ? [1e6, 'M'] : [1e3, 'K'];
-    return (n / d).toPrecision(4) + u + ' USD';
+    return (n / d).toPrecision(digits) + u + ' USD';
   };
+  /**
+   * Dollar volume from TradingView's details panel. TradingView reports volume in units (shares /
+   * coins); dollars = units x price used. The 30D figure is TradingView's average *unit* volume
+   * times today's price, an approximation of average dollar volume (exact would need each day's price).
+   * Returns null when the panel is closed or shows another symbol.
+   */
+  function volumeRows(price) {
+    if (!(price > 0)) return null;
+    const vol = readTvStat(state.ticker, /^volume$/i);
+    const avg = readTvStat(state.ticker, /^avg\.? volume \(30d\)$/i);
+    if (!vol && !avg) return null;
+    // 3 significant digits: TradingView's unit volume is itself rounded to 3 (e.g. "6.80 B").
+    const usd3 = (n) => usd(n, 3);
+    const ccy = (n) => (state.exchange && !US_EXCHANGES.has(state.exchange) && state.data?.kind !== 'crypto' ? usd3(n).replace(' USD', ' (local ccy)') : usd3(n));
+    const tip = esc(`TradingView volume (units) x price ${price}. 30D = avg units x current price (approx.).`);
+    return {
+      summary: [
+        ['Vol (today)', vol ? `<span title="${tip}">${ccy(vol.val * price)}</span>` : '—', 'Vol'],
+        ['Avg vol 30D', avg ? `<span title="${tip}">${ccy(avg.val * price)}</span>` : '—', '30D'],
+      ],
+      detail: [
+        ['Volume today (units)', esc(vol?.text ?? '—')],
+        ['Avg volume 30D (units)', esc(avg?.text ?? '—')],
+      ],
+    };
+  }
+
   const ratioCls = (r, warnAt, hotAt) => (r == null ? '' : r >= hotAt ? 'hot' : r >= warnAt ? 'mid' : 'ok');
   // Summary rows: [label, valueHtml, shortLabel?, suffix?]. Box layouts render a label/value grid;
   // line layouts render "MC 230.6M · FDV 908.8M · 3.94x · 25.4% circ" (shortLabel '' = value only).
+  let sumPrice = null; // price used by the current render, for dollar volume
+  let lastVol = null;
   function sum(rows) {
+    lastVol = volumeRows(sumPrice);
+    if (lastVol) rows = [...rows, ...lastVol.summary];
     if (!panel.classList.contains('line')) return grid(rows.map(([k, v]) => [k, v]));
     return rows
       .map(([k, v, short, suffix]) => {
@@ -297,6 +331,12 @@
   }
 
   function render() {
+    lastVol = null;
+    renderBody();
+    if (lastVol) detail.insertAdjacentHTML('beforeend', `<div style="margin-top:3px">${grid(lastVol.detail)}</div>`);
+  }
+
+  function renderBody() {
     if (!calc) return;
     queueMicrotask(place); // size changes with content; re-dock after this render
     panel.classList.toggle('open', state.open);
@@ -319,6 +359,7 @@
 
   /** No SEC share count: fall back to TradingView's own figure from the Key stats panel. */
   function renderNoSec(reason) {
+    sumPrice = state.price;
     const tv = readTvMarketCap(state.ticker);
     const warns = [reason];
     if (tv) warns.push(`Market cap is TradingView's figure from its Key stats panel (rounded to 3 digits). FDV needs SEC filings.`);
@@ -335,6 +376,7 @@
     if (d.unavailable) return renderNoSec(d.unavailable);
     const { method, includeReserve } = state.settings;
     const r = computeStock(d.components, { price: state.price, method, includeReserve });
+    sumPrice = state.price;
     logCalc({ ticker: state.ticker, priceUsed: state.price, priceSrc: 'chart', basicShares: r.basic,
       fdvShares: r.fdvShares, mc: r.mc, fdv: r.fdv, method });
     const tv = readTvMarketCap(state.ticker);
@@ -387,6 +429,7 @@
     const price = usdQuote && state.price != null ? state.price : m.usdPrice;
     const priceSrc = usdQuote && state.price != null ? 'chart' : 'CoinGecko';
     const r = computeCrypto(m, price);
+    sumPrice = price;
     logCalc({ ticker: state.ticker, priceUsed: price, priceSrc, chartPrice: state.price, coingeckoPrice: m.usdPrice,
       circulating: m.circulating_supply, total: m.total_supply, max: m.max_supply, mc: r.mc, fdv: r.fdv });
     const warns = [];
